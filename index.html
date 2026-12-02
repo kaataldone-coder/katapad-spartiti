@@ -1,0 +1,1577 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Katapad">
+  <meta name="theme-color" content="#121212">
+  <link rel="manifest" href="manifest.json">
+  <title>Katapad Spartiti</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root {
+      --bg: #121212;
+      --bar: #1e1e1e;
+      --card: #22262c;
+      --btn: #2d333b;
+      --btn-bd: #3d444d;
+      --accent: #ff7a1a;
+      --tx: #f0f3f6;
+      --muted: #9aa4b0;
+      --danger: #d94848;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bot: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg); color: var(--tx);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    #app {
+      display: flex; flex-direction: column; width: 100%; height: 100%;
+      padding-top: var(--safe-top); padding-bottom: var(--safe-bot);
+    }
+    #topBar {
+      display: flex; align-items: center; gap: 6px;
+      height: 54px; padding: 0 8px;
+      background: var(--bar); border-bottom: 1px solid #2b2b2b;
+      overflow-x: auto; overflow-y: hidden; flex-shrink: 0;
+      scrollbar-width: none;
+    }
+    #topBar::-webkit-scrollbar { display: none; }
+    #topBar.hidden { display: none; }
+
+    .tbtn {
+      height: 38px; padding: 0 11px; border-radius: 8px;
+      border: 1px solid var(--btn-bd); background: var(--btn); color: var(--tx);
+      font-size: 13px; font-weight: 600; white-space: nowrap; flex-shrink: 0;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .tbtn:active { opacity: 0.75; }
+    .tbtn.active { background: var(--accent); color: #111; border-color: var(--accent); }
+
+    #songTitle {
+      flex: 1; min-width: 110px; font-size: 14px; font-weight: 700;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      padding: 0 6px;
+    }
+    #pageIndicator {
+      font-size: 13px; color: var(--muted); white-space: nowrap;
+      font-variant-numeric: tabular-nums; padding-right: 4px; flex-shrink: 0;
+    }
+
+    #viewerStage {
+      position: relative; flex: 1; overflow: hidden;
+      background: #000; touch-action: none;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #pdfCanvas {
+      display: block; max-width: none; max-height: none;
+      transform-origin: 0 0; will-change: transform;
+      background: #fff;
+    }
+    #pdfCanvas.night { filter: invert(1); }
+
+    #emptyState {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center;
+      padding: 24px; color: var(--muted); gap: 12px; pointer-events: none;
+    }
+    #emptyState h2 { margin: 0; color: var(--tx); font-size: 20px; }
+    #emptyState p { margin: 0; max-width: 360px; font-size: 14px; line-height: 1.5; }
+
+    #metroOverlay {
+      position: absolute; top: 14px; right: 14px; z-index: 20;
+      display: none; align-items: center; gap: 10px;
+      padding: 8px 14px; border-radius: 999px;
+      background: rgba(24, 24, 24, 0.85); border: 1px solid rgba(255,255,255,0.3);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      cursor: pointer;
+    }
+    #metroOverlay.visible { display: flex; }
+    #metroDot {
+      width: 22px; height: 22px; border-radius: 50%;
+      background: #3a3a3a; transition: transform 0.06s ease;
+    }
+    #metroBadge {
+      font-size: 15px; font-weight: 700; color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #toast {
+      position: fixed; left: 50%; bottom: calc(20px + var(--safe-bot));
+      transform: translateX(-50%); z-index: 200;
+      background: rgba(30, 34, 40, 0.94); color: #fff;
+      border: 1px solid var(--btn-bd); padding: 10px 18px; border-radius: 999px;
+      font-size: 14px; font-weight: 500; opacity: 0; pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    #toast.show { opacity: 1; }
+
+    /* Modali */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(0, 0, 0, 0.72);
+      display: none; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 540px; max-height: 85vh;
+      background: var(--card); border: 1px solid var(--btn-bd);
+      border-radius: 16px; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 16px; border-bottom: 1px solid var(--btn-bd);
+    }
+    .modal-head h3 { margin: 0; font-size: 17px; }
+    .modal-body { padding: 14px 16px; overflow-y: auto; flex: 1; }
+    .modal-foot {
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end;
+      padding: 12px 16px; border-top: 1px solid var(--btn-bd);
+    }
+
+    .list-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 10px; border-radius: 10px;
+      background: #191d22; border: 1px solid #2c333c; margin-bottom: 8px;
+    }
+    .list-item.current { border-color: var(--accent); }
+    .item-main { flex: 1; min-width: 0; cursor: pointer; padding: 2px 0; }
+    .item-title {
+      font-size: 15px; font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .item-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .mini-btn {
+      height: 34px; min-width: 34px; padding: 0 8px; border-radius: 8px;
+      border: 1px solid var(--btn-bd); background: var(--btn); color: var(--tx);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .mini-btn.danger { background: #3b1f22; border-color: #6b2d34; color: #ff8c8c; }
+
+    .bpm-display {
+      text-align: center; font-size: 28px; font-weight: 800;
+      margin: 4px 0 12px; font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] { width: 100%; height: 34px; accent-color: var(--accent); }
+    .btn-row { display: flex; gap: 8px; margin: 10px 0; }
+    .btn-row .tbtn { flex: 1; height: 42px; font-size: 14px; }
+    .tap-btn {
+      width: 100%; height: 50px; margin: 8px 0 12px;
+      background: var(--accent); color: #111; border: 0; border-radius: 10px;
+      font-size: 15px; font-weight: 800; cursor: pointer;
+    }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+
+    .sb-box {
+      background: #191d22; border: 1px solid #2c333c;
+      border-radius: 12px; padding: 12px; margin-bottom: 12px;
+    }
+    .sb-box h4 { margin: 0 0 8px; font-size: 14px; color: var(--tx); }
+    .field-row { display: flex; gap: 8px; margin-top: 8px; }
+    .txt-input {
+      width: 100%; height: 38px; padding: 0 10px; border-radius: 8px;
+      border: 1px solid var(--btn-bd); background: #121519; color: var(--tx);
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <header id="topBar">
+    <button class="tbtn" id="btnSetlist">Scaletta</button>
+    <div id="songTitle">Nessuno spartito</div>
+    <div id="pageIndicator">0 / 0</div>
+    <button class="tbtn" id="btnBpm" title="Tocco: avvia/ferma | Pressione lunga: imposta BPM">BPM</button>
+    <button class="tbtn" id="btnCrop">Crop</button>
+    <button class="tbtn" id="btnPages">2P</button>
+    <button class="tbtn" id="btnNight">Notte</button>
+    <button class="tbtn" id="btnAddPdf">+PDF</button>
+    <input type="file" id="pdfInput" accept="application/pdf,.pdf" multiple hidden>
+    <input type="file" id="csvInput" accept=".csv,.txt,text/csv,text/plain" hidden>
+  </header>
+
+  <main id="viewerStage">
+    <canvas id="pdfCanvas"></canvas>
+    <div id="emptyState">
+      <h2>Katapad Spartiti</h2>
+      <p>Premi <b>+PDF</b> per importare uno o più spartiti offline.<br>
+      Tocca sinistra/destra per girare pagina, il centro per lo schermo intero, due dita per lo zoom.</p>
+    </div>
+    <div id="metroOverlay" title="Tocca per fermare il metronomo">
+      <div id="metroDot"></div>
+      <div id="metroBadge">1 · 120</div>
+    </div>
+  </main>
+</div>
+
+<!-- Modale Scaletta / Brani -->
+<div class="modal-backdrop" id="modalSetlist">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="setlistModalTitle">Scaletta</h3>
+      <button class="tbtn" id="btnCloseSetlist">Chiudi</button>
+    </div>
+    <div class="modal-body" id="setlistModalBody"></div>
+    <div class="modal-foot">
+      <button class="tbtn" id="btnSongbook">Canzoniere</button>
+      <button class="tbtn" id="btnSwitchSetlist">Altre scalette</button>
+      <button class="tbtn active" id="btnImportFromModal">+ Importa PDF</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modale Gestione Scalette -->
+<div class="modal-backdrop" id="modalManageSetlists">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Gestione Scalette</h3>
+      <button class="tbtn" id="btnBackToSetlist">Indietro</button>
+    </div>
+    <div class="modal-body" id="manageSetlistsBody"></div>
+    <div class="modal-foot">
+      <button class="tbtn active" id="btnNewSetlist">+ Nuova scaletta</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modale Indice Canzoniere -->
+<div class="modal-backdrop" id="modalSongbook">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Indice Canzoniere</h3>
+      <button class="tbtn" id="btnCloseSongbook">Chiudi</button>
+    </div>
+    <div class="modal-body">
+      <div class="hint" id="sbCurrentInfo" style="margin-top:0;margin-bottom:10px;"></div>
+
+      <div class="sb-box">
+        <h4>1. Automatico dai segnalibri del PDF</h4>
+        <button class="tbtn active" id="btnSbOutline" style="width:100%;">Leggi segnalibri PDF e crea brani</button>
+        <div class="hint">Se il PDF ha un indice/segnalibri interni, genera subito tutti i brani con inizio e fine pagina.</div>
+      </div>
+
+      <div class="sb-box">
+        <h4>2. Importa indice da file CSV / TXT</h4>
+        <button class="tbtn" id="btnSbCsv" style="width:100%;">Scegli file .csv o .txt</button>
+        <div class="hint">Formato righe: <b>Titolo;Inizio;Fine;BPM</b> (es. <code>Albachiara;12;13;76</code>). Fine e BPM sono opzionali.</div>
+      </div>
+
+      <div class="sb-box">
+        <h4>3. Estrai brano manuale dal PDF aperto</h4>
+        <input class="txt-input" id="sbTitle" placeholder="Titolo del brano">
+        <div class="field-row">
+          <input class="txt-input" id="sbStart" type="number" min="1" placeholder="Pag. inizio">
+          <input class="txt-input" id="sbEnd" type="number" min="1" placeholder="Pag. fine">
+        </div>
+        <button class="tbtn" id="btnSbManualAdd" style="width:100%;margin-top:8px;">Aggiungi brano alla scaletta</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modale Metronomo / Tap Tempo -->
+<div class="modal-backdrop" id="modalBpm">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="bpmModalTitle">Metronomo</h3>
+      <button class="tbtn" id="btnCloseBpm">Chiudi</button>
+    </div>
+    <div class="modal-body">
+      <div class="bpm-display" id="bpmDisplay">100 BPM · 4/4</div>
+      <input type="range" id="bpmSlider" min="40" max="220" value="100">
+      <div class="btn-row">
+        <button class="tbtn" data-bpm-delta="-5">-5</button>
+        <button class="tbtn" data-bpm-delta="-1">-1</button>
+        <button class="tbtn" data-bpm-delta="1">+1</button>
+        <button class="tbtn" data-bpm-delta="5">+5</button>
+      </div>
+      <button class="tap-btn" id="btnTapTempo">TAP TEMPO (batti a tempo qui)</button>
+      <div class="hint">Battiti per misura (LED arancione sul 1° battito):</div>
+      <div class="btn-row" id="meterRow">
+        <button class="tbtn" data-beats="2">2/4</button>
+        <button class="tbtn" data-beats="3">3/4</button>
+        <button class="tbtn" data-beats="4">4/4</button>
+        <button class="tbtn" data-beats="6">6/8</button>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="tbtn" id="btnBpmDisable">Disattiva BPM</button>
+      <button class="tbtn" id="btnBpmSave">Salva</button>
+      <button class="tbtn active" id="btnBpmSaveStart">Salva e Avvia</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  // =========================================================================
+  // CONFIGURAZIONE PDF.JS E SERVICE WORKER
+  // =========================================================================
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  let wakeLock = null;
+  async function requestWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    try { wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') requestWakeLock();
+  });
+
+  // =========================================================================
+  // UTILITY & STORAGE INDEXEDDB
+  // =========================================================================
+  const $ = id => document.getElementById(id);
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  const DB_NAME = 'KatapadSpartitiDB';
+  const DB_VER = 1;
+  let db = null;
+
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VER);
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('files')) d.createObjectStore('files', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'key' });
+      };
+      req.onsuccess = () => { db = req.result; resolve(db); };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function idbGet(store, key) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(store, 'readonly');
+      const req = tx.objectStore(store).get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function idbPut(store, val) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(store, 'readwrite');
+      tx.objectStore(store).put(val);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function idbDelete(store, key) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(store, 'readwrite');
+      tx.objectStore(store).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  // =========================================================================
+  // STATO APPLICAZIONE
+  // =========================================================================
+  let setlists = [];
+  let prefs = {
+    nightMode: false,
+    autoCrop: false,
+    twoPageLandscape: true,
+    activeSetlistId: null
+  };
+  let activeSetlistIndex = 0;
+  let currentSongIndex = 0;
+  let currentPageIndex = 0; // 0-based assoluto nel PDF
+  let isFullscreen = false;
+
+  let pdfDoc = null;
+  let loadedFileId = null;
+  let pageCache = new Map();
+  let renderToken = 0;
+
+  const currentSetlist = () => setlists[activeSetlistIndex];
+  const currentSongs = () => currentSetlist()?.songs || [];
+  const currentSong = () => currentSongs()[currentSongIndex] || null;
+  const isLandscape = () => window.innerWidth > window.innerHeight;
+  const isTwoPageActive = () => prefs.twoPageLandscape && isLandscape();
+
+  function getSongPageBounds(song, totalPages) {
+    const minPage = Math.max(0, Math.min(song?.startPage || 0, totalPages - 1));
+    const rawEnd = (typeof song?.endPage === 'number' && song.endPage >= 0) ? song.endPage : (totalPages - 1);
+    const maxPage = Math.max(minPage, Math.min(rawEnd, totalPages - 1));
+    return { minPage, maxPage };
+  }
+
+  async function saveState() {
+    prefs.activeSetlistId = currentSetlist()?.id || null;
+    await Promise.all([
+      idbPut('meta', { key: 'setlists', value: setlists }),
+      idbPut('meta', { key: 'prefs', value: prefs })
+    ]);
+  }
+
+  async function deleteFileIfUnused(fileId) {
+    const stillUsed = setlists.some(sl => sl.songs.some(s => s.fileId === fileId));
+    if (!stillUsed) {
+      await idbDelete('files', fileId).catch(() => {});
+    }
+  }
+
+  // =========================================================================
+  // RENDERING PDF.JS + AUTO-CROP + 2 PAGINE + RANGE CANZONIERE
+  // =========================================================================
+  const pdfCanvas = $('pdfCanvas');
+  const stage = $('viewerStage');
+
+  function applyVisualPrefs() {
+    pdfCanvas.classList.toggle('night', prefs.nightMode);
+    $('btnNight').textContent = prefs.nightMode ? 'Chiaro' : 'Notte';
+    $('btnNight').classList.toggle('active', prefs.nightMode);
+
+    $('btnCrop').textContent = prefs.autoCrop ? 'Crop*' : 'Crop';
+    $('btnCrop').classList.toggle('active', prefs.autoCrop);
+
+    $('btnPages').textContent = prefs.twoPageLandscape ? '2P' : '1P';
+    $('btnPages').classList.toggle('active', isTwoPageActive());
+  }
+
+  function clearCanvas() {
+    pdfCanvas.width = 1;
+    pdfCanvas.height = 1;
+    $('emptyState').style.display = 'flex';
+    $('songTitle').textContent = `[${currentSetlist()?.name || 'Scaletta'}] Nessuno spartito`;
+    $('pageIndicator').textContent = '0 / 0';
+    stopMetronome();
+    updateBpmButton();
+  }
+
+  async function loadSong(index, startAtLastPage = false) {
+    const songs = currentSongs();
+    if (!songs.length) {
+      if (pdfDoc) { try { await pdfDoc.destroy(); } catch (_) {} pdfDoc = null; loadedFileId = null; }
+      pageCache.clear();
+      clearCanvas();
+      return;
+    }
+
+    currentSongIndex = Math.max(0, Math.min(index, songs.length - 1));
+    const song = songs[currentSongIndex];
+    const token = ++renderToken;
+
+    if (!pdfDoc || loadedFileId !== song.fileId) {
+      pageCache.clear();
+      if (pdfDoc) { try { await pdfDoc.destroy(); } catch (_) {} pdfDoc = null; loadedFileId = null; }
+
+      const rec = await idbGet('files', song.fileId);
+      if (token !== renderToken) return;
+      if (!rec || !rec.data) {
+        toast('File PDF mancante');
+        clearCanvas();
+        return;
+      }
+
+      try {
+        const bytes = new Uint8Array(rec.data.slice(0));
+        const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+        if (token !== renderToken) { doc.destroy(); return; }
+        pdfDoc = doc;
+        loadedFileId = song.fileId;
+      } catch (err) {
+        console.error(err);
+        toast('Errore lettura PDF');
+        return;
+      }
+    }
+
+    const total = pdfDoc.numPages;
+    const { minPage, maxPage } = getSongPageBounds(song, total);
+    const span = maxPage - minPage + 1;
+    let target = minPage;
+    if (startAtLastPage && span > 0) {
+      target = (isTwoPageActive() && span >= 2)
+        ? minPage + Math.floor((span - 1) / 2) * 2
+        : maxPage;
+    }
+    onActiveSongUpdated(song);
+    await showPage(target, token);
+  }
+
+  async function renderSinglePageOffscreen(pageIdx) {
+    const page = await pdfDoc.getPage(pageIdx + 1);
+    const vp1 = page.getViewport({ scale: 1 });
+    const targetW = isTwoPageActive() ? 1050 : 1500;
+    const scale = targetW / vp1.width;
+    const viewport = page.getViewport({ scale });
+
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(viewport.width));
+    c.height = Math.max(1, Math.round(viewport.height));
+    const ctx = c.getContext('2d', { alpha: false, willReadFrequently: prefs.autoCrop });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    return prefs.autoCrop ? cropWhiteMargins(c) : c;
+  }
+
+  function cropWhiteMargins(src) {
+    const w = src.width, h = src.height;
+    if (w < 64 || h < 64) return src;
+    const ctx = src.getContext('2d', { willReadFrequently: true });
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const step = 2, thr = 235, minDark = 2;
+
+    const isDark = (x, y) => {
+      const i = (y * w + x) * 4;
+      return data[i] < thr || data[i + 1] < thr || data[i + 2] < thr;
+    };
+
+    let top = 0;
+    while (top < h) {
+      let dark = 0;
+      for (let x = 0; x < w; x += step) if (isDark(x, top) && ++dark >= minDark) break;
+      if (dark >= minDark) break;
+      top += step;
+    }
+
+    let bottom = h - 1;
+    while (bottom > top) {
+      let dark = 0;
+      for (let x = 0; x < w; x += step) if (isDark(x, bottom) && ++dark >= minDark) break;
+      if (dark >= minDark) break;
+      bottom -= step;
+    }
+
+    let left = 0;
+    while (left < w) {
+      let dark = 0;
+      for (let y = top; y <= bottom; y += step) if (isDark(left, y) && ++dark >= minDark) break;
+      if (dark >= minDark) break;
+      left += step;
+    }
+
+    let right = w - 1;
+    while (right > left) {
+      let dark = 0;
+      for (let y = top; y <= bottom; y += step) if (isDark(right, y) && ++dark >= minDark) break;
+      if (dark >= minDark) break;
+      right -= step;
+    }
+
+    if (right - left < w / 6 || bottom - top < h / 6) return src;
+
+    const pad = Math.max(16, Math.round(w * 0.02));
+    const cLeft = Math.max(0, left - pad);
+    const cTop = Math.max(0, top - pad);
+    const cRight = Math.min(w - 1, right + pad);
+    const cBottom = Math.min(h - 1, bottom + pad);
+    const cw = cRight - cLeft + 1;
+    const ch = cBottom - cTop + 1;
+    if (cw >= w - 8 && ch >= h - 8) return src;
+
+    const out = document.createElement('canvas');
+    out.width = cw; out.height = ch;
+    out.getContext('2d', { alpha: false }).drawImage(src, cLeft, cTop, cw, ch, 0, 0, cw, ch);
+    return out;
+  }
+
+  async function getOrRenderPage(idx) {
+    if (pageCache.has(idx)) return pageCache.get(idx);
+    const c = await renderSinglePageOffscreen(idx);
+    pageCache.set(idx, c);
+    return c;
+  }
+
+  async function showPage(targetIdx, token = ++renderToken) {
+    if (!pdfDoc) return;
+    const total = pdfDoc.numPages;
+    if (!total) return;
+
+    const song = currentSong();
+    const { minPage, maxPage } = getSongPageBounds(song, total);
+    const twoP = isTwoPageActive();
+
+    let idx = Math.max(minPage, Math.min(targetIdx, maxPage));
+    if (twoP && (idx - minPage) % 2 === 1 && idx + 1 <= maxPage) idx -= 1;
+    currentPageIndex = idx;
+
+    const hasRight = twoP && (idx + 1 <= maxPage);
+    const leftC = await getOrRenderPage(idx);
+    if (token !== renderToken) return;
+
+    let rightC = null;
+    if (hasRight) {
+      rightC = await getOrRenderPage(idx + 1);
+      if (token !== renderToken) return;
+    }
+
+    const ctx = pdfCanvas.getContext('2d', { alpha: false });
+    if (rightC) {
+      const gap = 10;
+      pdfCanvas.width = leftC.width + gap + rightC.width;
+      pdfCanvas.height = Math.max(leftC.height, rightC.height);
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, pdfCanvas.width, pdfCanvas.height);
+      ctx.drawImage(leftC, 0, Math.round((pdfCanvas.height - leftC.height) / 2));
+      ctx.drawImage(rightC, leftC.width + gap, Math.round((pdfCanvas.height - rightC.height) / 2));
+    } else {
+      pdfCanvas.width = leftC.width;
+      pdfCanvas.height = leftC.height;
+      ctx.drawImage(leftC, 0, 0);
+    }
+
+    $('emptyState').style.display = 'none';
+    $('songTitle').textContent = song ? song.title : 'Nessuno spartito';
+
+    const relIdx = idx - minPage;
+    const relTotal = maxPage - minPage + 1;
+    $('pageIndicator').textContent = hasRight
+      ? `${relIdx + 1}-${relIdx + 2} / ${relTotal}`
+      : `${relIdx + 1} / ${relTotal}`;
+    resetZoom();
+
+    const radius = twoP ? 3 : 1;
+    for (const k of pageCache.keys()) {
+      if (Math.abs(k - idx) > radius) pageCache.delete(k);
+    }
+    const prefetchList = twoP ? [idx + 2, idx + 3, idx - 2, idx - 1] : [idx + 1, idx - 1];
+    (async () => {
+      for (const p of prefetchList) {
+        if (token !== renderToken || !pdfDoc) return;
+        if (p >= minPage && p <= maxPage && !pageCache.has(p)) {
+          try { await getOrRenderPage(p); } catch (_) {}
+        }
+      }
+    })();
+  }
+
+  function stepForward() {
+    if (!pdfDoc) return;
+    const { maxPage } = getSongPageBounds(currentSong(), pdfDoc.numPages);
+    const step = isTwoPageActive() ? 2 : 1;
+    if (currentPageIndex + step <= maxPage) {
+      showPage(currentPageIndex + step);
+    } else if (currentSongIndex + 1 < currentSongs().length) {
+      loadSong(currentSongIndex + 1, false);
+    }
+  }
+
+  function stepBackward() {
+    if (!pdfDoc) return;
+    const { minPage } = getSongPageBounds(currentSong(), pdfDoc.numPages);
+    const step = isTwoPageActive() ? 2 : 1;
+    if (currentPageIndex > minPage) {
+      showPage(Math.max(minPage, currentPageIndex - step));
+    } else if (currentSongIndex - 1 >= 0) {
+      loadSong(currentSongIndex - 1, true);
+    }
+  }
+
+  function nextSong() {
+    if (currentSongIndex + 1 < currentSongs().length) loadSong(currentSongIndex + 1, false);
+  }
+
+  function prevSong() {
+    if (currentSongIndex - 1 >= 0) loadSong(currentSongIndex - 1, false);
+  }
+
+  // =========================================================================
+  // INDICE CANZONIERE (Segnalibri PDF, CSV/TXT, Estrazione Manuale)
+  // =========================================================================
+  function openSongbookModal() {
+    const song = currentSong();
+    if (!song || !pdfDoc) {
+      toast('Apri prima il PDF del canzoniere');
+      return;
+    }
+    const curAbs = currentPageIndex + 1;
+    $('sbCurrentInfo').textContent = `PDF aperto: "${song.title}" (${pdfDoc.numPages} pagine totali · pagina corrente: ${curAbs})`;
+    $('sbTitle').value = '';
+    $('sbStart').value = curAbs;
+    $('sbEnd').value = curAbs;
+    $('modalSetlist').classList.remove('open');
+    $('modalSongbook').classList.add('open');
+  }
+
+  $('btnSongbook').addEventListener('click', openSongbookModal);
+  $('btnCloseSongbook').addEventListener('click', () => $('modalSongbook').classList.remove('open'));
+
+  $('btnSbOutline').addEventListener('click', async () => {
+    if (!pdfDoc || !loadedFileId) return;
+    try {
+      const outline = await pdfDoc.getOutline();
+      if (!outline || !outline.length) {
+        toast('Questo PDF non contiene segnalibri interni. Usa CSV o estrazione manuale.');
+        return;
+      }
+
+      const entries = [];
+      async function walk(items) {
+        for (const item of items) {
+          let dest = item.dest;
+          if (typeof dest === 'string') dest = await pdfDoc.getDestination(dest);
+          if (Array.isArray(dest) && dest[0]) {
+            try {
+              const pageIdx = await pdfDoc.getPageIndex(dest[0]);
+              const title = (item.title || '').trim();
+              if (title) entries.push({ title, startPage: pageIdx });
+            } catch (_) {}
+          }
+          if (item.items && item.items.length) await walk(item.items);
+        }
+      }
+      await walk(outline);
+
+      if (!entries.length) {
+        toast('Nessun segnalibro valido trovato');
+        return;
+      }
+
+      entries.sort((a, b) => a.startPage - b.startPage);
+      const total = pdfDoc.numPages;
+      const songs = currentSongs();
+      const firstNew = songs.length;
+
+      for (let i = 0; i < entries.length; i++) {
+        const start = entries[i].startPage;
+        const nextStart = (i + 1 < entries.length) ? entries[i + 1].startPage : total;
+        const end = Math.max(start, nextStart - 1);
+        songs.push({
+          id: uid(),
+          title: entries[i].title,
+          fileId: loadedFileId,
+          startPage: start,
+          endPage: Math.min(end, total - 1),
+          bpm: 0,
+          beatsPerBar: 4
+        });
+      }
+
+      await saveState();
+      $('modalSongbook').classList.remove('open');
+      toast(`Estratti ${entries.length} brani dai segnalibri`);
+      await loadSong(firstNew, false);
+    } catch (err) {
+      console.error(err);
+      toast('Errore lettura segnalibri');
+    }
+  });
+
+  $('btnSbCsv').addEventListener('click', () => $('csvInput').click());
+  $('csvInput').addEventListener('change', async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !pdfDoc || !loadedFileId) return;
+
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const total = pdfDoc.numPages;
+    const parsed = [];
+
+    for (const line of lines) {
+      const sep = line.includes(';') ? ';' : ',';
+      const parts = line.split(sep).map(s => s.trim().replace(/^"|"$/g, ''));
+      if (parts.length < 2) continue;
+      const title = parts[0];
+      const start1 = parseInt(parts[1], 10);
+      if (!title || isNaN(start1) || start1 < 1) continue;
+      const end1 = parts[2] ? parseInt(parts[2], 10) : start1;
+      const bpm = parts[3] ? parseInt(parts[3], 10) : 0;
+
+      const start0 = Math.max(0, Math.min(start1 - 1, total - 1));
+      const end0 = !isNaN(end1) && end1 >= start1 ? Math.min(end1 - 1, total - 1) : start0;
+      parsed.push({
+        id: uid(),
+        title,
+        fileId: loadedFileId,
+        startPage: start0,
+        endPage: end0,
+        bpm: (!isNaN(bpm) && bpm >= 40 && bpm <= 220) ? bpm : 0,
+        beatsPerBar: 4
+      });
+    }
+
+    if (!parsed.length) {
+      toast('Nessuna riga valida nel file (usa: Titolo;Inizio;Fine;BPM)');
+      return;
+    }
+
+    const songs = currentSongs();
+    const firstNew = songs.length;
+    songs.push(...parsed);
+    await saveState();
+    $('modalSongbook').classList.remove('open');
+    toast(`Importati ${parsed.length} brani dall'indice`);
+    await loadSong(firstNew, false);
+  });
+
+  $('btnSbManualAdd').addEventListener('click', async () => {
+    if (!pdfDoc || !loadedFileId) return;
+    const title = $('sbTitle').value.trim();
+    const start1 = parseInt($('sbStart').value, 10);
+    const end1 = parseInt($('sbEnd').value, 10);
+    const total = pdfDoc.numPages;
+
+    if (!title) { toast('Inserisci il titolo del brano'); return; }
+    if (isNaN(start1) || start1 < 1 || start1 > total) { toast(`Pagina inizio non valida (1..${total})`); return; }
+    const validEnd1 = (!isNaN(end1) && end1 >= start1) ? Math.min(end1, total) : start1;
+
+    const songs = currentSongs();
+    songs.push({
+      id: uid(),
+      title,
+      fileId: loadedFileId,
+      startPage: start1 - 1,
+      endPage: validEnd1 - 1,
+      bpm: 0,
+      beatsPerBar: 4
+    });
+    await saveState();
+    $('sbTitle').value = '';
+    $('sbStart').value = Math.min(validEnd1 + 1, total);
+    $('sbEnd').value = Math.min(validEnd1 + 1, total);
+    toast(`Aggiunto "${title}" (pag. ${start1}-${validEnd1})`);
+  });
+
+  // =========================================================================
+  // ZOOM, PAN & ZONE DI TOCCO
+  // =========================================================================
+  let baseScale = 1, zoomScale = 1, panX = 0, panY = 0;
+
+  function applyTransform() {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const cw = pdfCanvas.width * baseScale * zoomScale;
+    const ch = pdfCanvas.height * baseScale * zoomScale;
+
+    if (cw <= sw) panX = (sw - cw) / 2;
+    else panX = Math.min(0, Math.max(sw - cw, panX));
+
+    if (ch <= sh) panY = (sh - ch) / 2;
+    else panY = Math.min(0, Math.max(sh - ch, panY));
+
+    const s = baseScale * zoomScale;
+    pdfCanvas.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${s})`;
+  }
+
+  function resetZoom() {
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    if (!sw || !sh || pdfCanvas.width <= 1) return;
+    baseScale = Math.min((sw - 8) / pdfCanvas.width, (sh - 8) / pdfCanvas.height);
+    zoomScale = 1;
+    panX = (sw - pdfCanvas.width * baseScale) / 2;
+    panY = (sh - pdfCanvas.height * baseScale) / 2;
+    applyTransform();
+  }
+
+  function zoomAt(targetZoom, cx, cy) {
+    const clamped = Math.max(1, Math.min(4, targetZoom));
+    const ratio = clamped / zoomScale;
+    panX = cx - (cx - panX) * ratio;
+    panY = cy - (cy - panY) * ratio;
+    zoomScale = clamped;
+    applyTransform();
+  }
+
+  function toggleFullscreen() {
+    isFullscreen = !isFullscreen;
+    $('topBar').classList.toggle('hidden', isFullscreen);
+    requestAnimationFrame(resetZoom);
+  }
+
+  function handleSingleTap(clientX) {
+    if (!pdfDoc) return;
+    const rect = stage.getBoundingClientRect();
+    const ratio = (clientX - rect.left) / Math.max(1, rect.width);
+    if (ratio < 0.28) stepBackward();
+    else if (ratio > 0.72) stepForward();
+    else toggleFullscreen();
+  }
+
+  let pinchStartDist = 0, pinchStartZoom = 1, pinchMidX = 0, pinchMidY = 0;
+  let dragStartX = 0, dragStartY = 0, panStartX = 0, panStartY = 0;
+  let moved = false, lastTapTime = 0, singleTapTimer = null;
+
+  stage.addEventListener('touchstart', e => {
+    if (e.target.closest('#metroOverlay')) return;
+    if (e.touches.length === 2) {
+      clearTimeout(singleTapTimer);
+      moved = true;
+      const [t1, t2] = e.touches;
+      pinchStartDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      pinchStartZoom = zoomScale;
+      const rect = stage.getBoundingClientRect();
+      pinchMidX = (t1.clientX + t2.clientX) / 2 - rect.left;
+      pinchMidY = (t1.clientY + t2.clientY) / 2 - rect.top;
+    } else if (e.touches.length === 1) {
+      moved = false;
+      dragStartX = e.touches[0].clientX;
+      dragStartY = e.touches[0].clientY;
+      panStartX = panX;
+      panStartY = panY;
+    }
+  }, { passive: true });
+
+  stage.addEventListener('touchmove', e => {
+    if (e.target.closest('#metroOverlay')) return;
+    if (e.touches.length === 2 && pinchStartDist > 0) {
+      e.preventDefault();
+      const [t1, t2] = e.touches;
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      zoomAt(pinchStartZoom * (dist / pinchStartDist), pinchMidX, pinchMidY);
+    } else if (e.touches.length === 1) {
+      const dx = e.touches[0].clientX - dragStartX;
+      const dy = e.touches[0].clientY - dragStartY;
+      if (Math.hypot(dx, dy) > 10) moved = true;
+      if (zoomScale > 1.02 && moved) {
+        e.preventDefault();
+        panX = panStartX + dx;
+        panY = panStartY + dy;
+        applyTransform();
+      }
+    }
+  }, { passive: false });
+
+  stage.addEventListener('touchend', e => {
+    if (e.target.closest('#metroOverlay')) return;
+    if (e.touches.length === 0 && !moved && e.changedTouches.length === 1) {
+      const t = e.changedTouches[0];
+      const now = Date.now();
+      if (now - lastTapTime < 280) {
+        clearTimeout(singleTapTimer);
+        lastTapTime = 0;
+        if (zoomScale > 1.05) resetZoom();
+        else {
+          const rect = stage.getBoundingClientRect();
+          zoomAt(2.2, t.clientX - rect.left, t.clientY - rect.top);
+        }
+      } else {
+        lastTapTime = now;
+        const cx = t.clientX;
+        singleTapTimer = setTimeout(() => handleSingleTap(cx), 290);
+      }
+    }
+  }, { passive: true });
+
+  let mouseDown = false;
+  stage.addEventListener('mousedown', e => {
+    if (e.target.closest('#metroOverlay')) return;
+    mouseDown = true; moved = false;
+    dragStartX = e.clientX; dragStartY = e.clientY;
+    panStartX = panX; panStartY = panY;
+  });
+  window.addEventListener('mousemove', e => {
+    if (!mouseDown) return;
+    const dx = e.clientX - dragStartX, dy = e.clientY - dragStartY;
+    if (Math.hypot(dx, dy) > 8) moved = true;
+    if (zoomScale > 1.02 && moved) {
+      panX = panStartX + dx; panY = panStartY + dy;
+      applyTransform();
+    }
+  });
+  window.addEventListener('mouseup', e => {
+    if (!mouseDown) return;
+    mouseDown = false;
+    if (!moved && stage.contains(e.target) && !e.target.closest('#metroOverlay')) {
+      handleSingleTap(e.clientX);
+    }
+  });
+  stage.addEventListener('wheel', e => {
+    if (!pdfDoc) return;
+    e.preventDefault();
+    const rect = stage.getBoundingClientRect();
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    zoomAt(zoomScale * factor, e.clientX - rect.left, e.clientY - rect.top);
+  }, { passive: false });
+
+  let lastTwoP = isTwoPageActive();
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const nowTwoP = isTwoPageActive();
+      applyVisualPrefs();
+      if (nowTwoP !== lastTwoP) {
+        lastTwoP = nowTwoP;
+        pageCache.clear();
+        if (pdfDoc) showPage(currentPageIndex);
+      } else {
+        resetZoom();
+      }
+    }, 120);
+  });
+
+  // =========================================================================
+  // METRONOMO VISIVO
+  // =========================================================================
+  let metroRunning = false;
+  let metroBpm = 0;
+  let metroBeats = 4;
+  let metroBeatIdx = 0;
+  let metroNextAt = 0;
+  let metroTimer = null;
+  let metroDimTimer = null;
+
+  function updateBpmButton() {
+    const song = currentSong();
+    const bpm = song?.bpm || 0;
+    const btn = $('btnBpm');
+    if (metroRunning && bpm > 0) {
+      btn.textContent = `■ ${bpm}`;
+      btn.classList.add('active');
+    } else if (bpm > 0) {
+      btn.textContent = `▶ ${bpm}`;
+      btn.classList.remove('active');
+    } else {
+      btn.textContent = 'BPM';
+      btn.classList.remove('active');
+    }
+  }
+
+  function onActiveSongUpdated(song) {
+    if (metroRunning) {
+      if (song && song.bpm > 0) {
+        if (metroBpm !== song.bpm || metroBeats !== (song.beatsPerBar || 4)) {
+          startMetronome(song.bpm, song.beatsPerBar || 4);
+        }
+      } else {
+        stopMetronome();
+      }
+    }
+    updateBpmButton();
+  }
+
+  function metroTick() {
+    if (!metroRunning || metroBpm <= 0) return;
+    const beatNum = metroBeatIdx + 1;
+    const accent = metroBeatIdx === 0;
+    const dot = $('metroDot');
+    dot.style.background = accent ? '#ff5722' : '#00e676';
+    dot.style.transform = accent ? 'scale(1.18)' : 'scale(1.08)';
+    $('metroBadge').textContent = `${beatNum} · ${metroBpm}`;
+
+    const interval = Math.max(150, 60000 / metroBpm);
+    const flash = Math.max(60, Math.min(110, interval / 3));
+    clearTimeout(metroDimTimer);
+    metroDimTimer = setTimeout(() => {
+      dot.style.background = '#3a3a3a';
+      dot.style.transform = 'scale(1)';
+    }, flash);
+
+    metroBeatIdx = (metroBeatIdx + 1) % Math.max(1, metroBeats);
+    metroNextAt += interval;
+    const now = performance.now();
+    if (now - metroNextAt > interval) metroNextAt = now + interval;
+    metroTimer = setTimeout(metroTick, Math.max(0, metroNextAt - now));
+  }
+
+  function startMetronome(bpm, beats) {
+    if (bpm <= 0) { stopMetronome(); return; }
+    clearTimeout(metroTimer);
+    clearTimeout(metroDimTimer);
+    metroBpm = Math.max(40, Math.min(220, bpm));
+    metroBeats = Math.max(2, Math.min(8, beats || 4));
+    metroBeatIdx = 0;
+    metroRunning = true;
+    metroNextAt = performance.now();
+    $('metroOverlay').classList.add('visible');
+    updateBpmButton();
+    metroTick();
+  }
+
+  function stopMetronome() {
+    metroRunning = false;
+    clearTimeout(metroTimer);
+    clearTimeout(metroDimTimer);
+    $('metroOverlay').classList.remove('visible');
+    updateBpmButton();
+  }
+
+  function toggleMetronome() {
+    const song = currentSong();
+    if (!song) { toast('Carica prima uno spartito'); return; }
+    if (metroRunning) stopMetronome();
+    else if (song.bpm > 0) startMetronome(song.bpm, song.beatsPerBar || 4);
+    else openBpmModal(currentSongIndex);
+  }
+
+  $('metroOverlay').addEventListener('click', stopMetronome);
+
+  let bpmLongTimer = null, bpmLongFired = false;
+  $('btnBpm').addEventListener('pointerdown', () => {
+    bpmLongFired = false;
+    bpmLongTimer = setTimeout(() => {
+      bpmLongFired = true;
+      if (currentSong()) openBpmModal(currentSongIndex);
+      else toast('Carica prima uno spartito');
+    }, 450);
+  });
+  $('btnBpm').addEventListener('pointerup', () => {
+    clearTimeout(bpmLongTimer);
+    if (!bpmLongFired) toggleMetronome();
+  });
+  $('btnBpm').addEventListener('pointercancel', () => clearTimeout(bpmLongTimer));
+
+  let editBpmSongIdx = 0, editBpmVal = 100, editBeatsVal = 4, tapTimes = [];
+
+  function refreshBpmModalUi() {
+    const meter = editBeatsVal === 6 ? '6/8' : `${editBeatsVal}/4`;
+    $('bpmDisplay').textContent = `${editBpmVal} BPM · ${meter}`;
+    $('bpmSlider').value = editBpmVal;
+    $('meterRow').querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.beats) === editBeatsVal);
+    });
+  }
+
+  function openBpmModal(songIdx) {
+    const song = currentSongs()[songIdx];
+    if (!song) return;
+    editBpmSongIdx = songIdx;
+    editBpmVal = (song.bpm >= 40 && song.bpm <= 220) ? song.bpm : 100;
+    editBeatsVal = song.beatsPerBar || 4;
+    tapTimes = [];
+    $('bpmModalTitle').textContent = `Metronomo · ${song.title}`;
+    refreshBpmModalUi();
+    $('modalBpm').classList.add('open');
+  }
+
+  $('bpmSlider').addEventListener('input', e => {
+    editBpmVal = Number(e.target.value);
+    refreshBpmModalUi();
+  });
+  $('modalBpm').querySelectorAll('[data-bpm-delta]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      editBpmVal = Math.max(40, Math.min(220, editBpmVal + Number(btn.dataset.bpmDelta)));
+      refreshBpmModalUi();
+    });
+  });
+  $('meterRow').querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      editBeatsVal = Number(btn.dataset.beats);
+      refreshBpmModalUi();
+    });
+  });
+  $('btnTapTempo').addEventListener('click', () => {
+    const now = performance.now();
+    if (tapTimes.length && now - tapTimes[tapTimes.length - 1] > 2000) tapTimes = [];
+    tapTimes.push(now);
+    if (tapTimes.length > 6) tapTimes.shift();
+    if (tapTimes.length >= 2) {
+      const avg = (tapTimes[tapTimes.length - 1] - tapTimes[0]) / (tapTimes.length - 1);
+      if (avg > 100) {
+        editBpmVal = Math.max(40, Math.min(220, Math.round(60000 / avg)));
+        refreshBpmModalUi();
+      }
+    }
+  });
+
+  async function saveBpm(bpm, autoStart) {
+    const songs = currentSongs();
+    if (!songs[editBpmSongIdx]) return;
+    songs[editBpmSongIdx].bpm = bpm;
+    songs[editBpmSongIdx].beatsPerBar = editBeatsVal;
+    await saveState();
+    $('modalBpm').classList.remove('open');
+    if (editBpmSongIdx === currentSongIndex) {
+      if (bpm <= 0) stopMetronome();
+      else if (autoStart || metroRunning) startMetronome(bpm, editBeatsVal);
+      else updateBpmButton();
+    }
+    if ($('modalSetlist').classList.contains('open')) renderSetlistModal();
+  }
+
+  $('btnBpmSaveStart').addEventListener('click', () => saveBpm(editBpmVal, true));
+  $('btnBpmSave').addEventListener('click', () => saveBpm(editBpmVal, false));
+  $('btnBpmDisable').addEventListener('click', () => saveBpm(0, false));
+  $('btnCloseBpm').addEventListener('click', () => $('modalBpm').classList.remove('open'));
+
+  // =========================================================================
+  // IMPORTAZIONE MULTIPLA PDF & GESTIONE SCALETTE
+  // =========================================================================
+  $('btnAddPdf').addEventListener('click', () => $('pdfInput').click());
+  $('btnImportFromModal').addEventListener('click', () => $('pdfInput').click());
+
+  $('pdfInput').addEventListener('change', async e => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+
+    toast(`Importazione di ${files.length} PDF...`);
+    const songs = currentSongs();
+    const firstNewIdx = songs.length;
+    let ok = 0;
+
+    for (const file of files) {
+      try {
+        const buf = await file.arrayBuffer();
+        const fileId = uid();
+        await idbPut('files', { id: fileId, name: file.name, data: buf });
+        const title = file.name.replace(/\.pdf$/i, '').trim() || 'Spartito';
+        songs.push({ id: uid(), title, fileId, startPage: 0, endPage: -1, bpm: 0, beatsPerBar: 4 });
+        ok++;
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    if (ok > 0) {
+      await saveState();
+      toast(ok === 1 ? `Importato '${songs[firstNewIdx].title}'` : `Importati ${ok} PDF`);
+      $('modalSetlist').classList.remove('open');
+      await loadSong(firstNewIdx, false);
+    } else {
+      toast('Nessun PDF importato');
+    }
+  });
+
+  function renderSetlistModal() {
+    const sl = currentSetlist();
+    $('setlistModalTitle').textContent = `${sl.name} (${sl.songs.length} brani)`;
+    const body = $('setlistModalBody');
+    body.innerHTML = '';
+
+    if (!sl.songs.length) {
+      body.innerHTML = '<p class="hint">Nessuno spartito in questa scaletta. Premi "+ Importa PDF" per aggiungerli.</p>';
+      return;
+    }
+
+    sl.songs.forEach((song, idx) => {
+      const row = document.createElement('div');
+      row.className = 'list-item' + (idx === currentSongIndex ? ' current' : '');
+
+      const rangeTag = (typeof song.endPage === 'number' && song.endPage >= 0)
+        ? `Pag. ${(song.startPage || 0) + 1}-${song.endPage + 1}`
+        : 'PDF intero';
+      const bpmTag = song.bpm > 0
+        ? `${song.bpm} BPM (${song.beatsPerBar === 6 ? '6/8' : (song.beatsPerBar || 4) + '/4'})`
+        : 'Nessun BPM';
+
+      const main = document.createElement('div');
+      main.className = 'item-main';
+      main.innerHTML = `<div class="item-title">${idx + 1}. ${escapeHtml(song.title)}</div>` +
+        `<div class="item-sub">${rangeTag} · ${bpmTag}</div>`;
+      main.addEventListener('click', () => {
+        $('modalSetlist').classList.remove('open');
+        loadSong(idx, false);
+      });
+
+      const mkBtn = (txt, cls, title, fn) => {
+        const b = document.createElement('button');
+        b.className = 'mini-btn' + (cls ? ' ' + cls : '');
+        b.textContent = txt; b.title = title;
+        b.addEventListener('click', fn);
+        return b;
+      };
+
+      row.append(
+        main,
+        mkBtn('BPM', '', 'Imposta BPM', () => openBpmModal(idx)),
+        mkBtn('↑', '', 'Sposta su', () => moveSong(idx, idx - 1)),
+        mkBtn('↓', '', 'Sposta giù', () => moveSong(idx, idx + 1)),
+        mkBtn('✎', '', 'Rinomina / Copia', () => songExtraMenu(idx)),
+        mkBtn('✕', 'danger', 'Elimina', () => deleteSong(idx))
+      );
+      body.appendChild(row);
+    });
+  }
+
+  async function moveSong(from, to) {
+    const songs = currentSongs();
+    if (to < 0 || to >= songs.length) return;
+    const activeId = songs[currentSongIndex]?.id;
+    const [moved] = songs.splice(from, 1);
+    songs.splice(to, 0, moved);
+    currentSongIndex = Math.max(0, songs.findIndex(s => s.id === activeId));
+    await saveState();
+    renderSetlistModal();
+  }
+
+  async function songExtraMenu(idx) {
+    const songs = currentSongs();
+    const song = songs[idx];
+    const nuovo = prompt('Rinomina brano (per copiarlo in un\'altra scaletta scrivi "+"):', song.title);
+    if (nuovo === null) return;
+    const trimmed = nuovo.trim();
+    if (trimmed === '+') {
+      if (setlists.length < 2) { toast('Crea prima un\'altra scaletta'); return; }
+      const names = setlists.map((s, i) => `${i + 1}: ${s.name}`).join('\n');
+      const pick = prompt(`Copia "${song.title}" in quale scaletta? Inserisci il numero:\n${names}`);
+      const targetIdx = Number(pick) - 1;
+      if (targetIdx >= 0 && targetIdx < setlists.length && targetIdx !== activeSetlistIndex) {
+        setlists[targetIdx].songs.push({ ...song, id: uid() });
+        await saveState();
+        toast(`Copiato in "${setlists[targetIdx].name}"`);
+      }
+      return;
+    }
+    if (trimmed) {
+      song.title = trimmed;
+      await saveState();
+      if (idx === currentSongIndex) $('songTitle').textContent = trimmed;
+      renderSetlistModal();
+    }
+  }
+
+  async function deleteSong(idx) {
+    const songs = currentSongs();
+    if (!confirm(`Eliminare "${songs[idx].title}" da questa scaletta?`)) return;
+    const [removed] = songs.splice(idx, 1);
+    await saveState();
+    await deleteFileIfUnused(removed.fileId);
+    renderSetlistModal();
+    if (!songs.length) {
+      await loadSong(0);
+    } else {
+      await loadSong(Math.min(idx, songs.length - 1));
+    }
+  }
+
+  function renderManageSetlistsModal() {
+    const body = $('manageSetlistsBody');
+    body.innerHTML = '';
+    setlists.forEach((sl, idx) => {
+      const row = document.createElement('div');
+      row.className = 'list-item' + (idx === activeSetlistIndex ? ' current' : '');
+
+      const main = document.createElement('div');
+      main.className = 'item-main';
+      main.innerHTML = `<div class="item-title">${idx === activeSetlistIndex ? '✓ ' : ''}${escapeHtml(sl.name)}</div>` +
+        `<div class="item-sub">${sl.songs.length} brani</div>`;
+      main.addEventListener('click', async () => {
+        activeSetlistIndex = idx;
+        await saveState();
+        $('modalManageSetlists').classList.remove('open');
+        toast(`Scaletta attiva: ${sl.name}`);
+        await loadSong(0);
+      });
+
+      const btnRen = document.createElement('button');
+      btnRen.className = 'mini-btn'; btnRen.textContent = '✎';
+      btnRen.addEventListener('click', async () => {
+        const n = prompt('Nuovo nome scaletta:', sl.name);
+        if (n && n.trim()) {
+          sl.name = n.trim();
+          await saveState();
+          renderManageSetlistsModal();
+        }
+      });
+
+      const btnDel = document.createElement('button');
+      btnDel.className = 'mini-btn danger'; btnDel.textContent = '✕';
+      btnDel.addEventListener('click', async () => {
+        if (setlists.length <= 1) { toast('Deve rimanere almeno una scaletta'); return; }
+        if (!confirm(`Eliminare la scaletta "${sl.name}"?`)) return;
+        const activeId = currentSetlist().id;
+        const [removed] = setlists.splice(idx, 1);
+        await saveState();
+        for (const s of removed.songs) await deleteFileIfUnused(s.fileId);
+        const newIdx = setlists.findIndex(x => x.id === activeId);
+        if (newIdx >= 0) {
+          activeSetlistIndex = newIdx;
+        } else {
+          activeSetlistIndex = 0;
+          await loadSong(0);
+        }
+        await saveState();
+        renderManageSetlistsModal();
+      });
+
+      row.append(main, btnRen, btnDel);
+      body.appendChild(row);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  // =========================================================================
+  // PULSANTI BARRA SUPERIORE
+  // =========================================================================
+  $('btnSetlist').addEventListener('click', () => {
+    renderSetlistModal();
+    $('modalSetlist').classList.add('open');
+  });
+  $('btnCloseSetlist').addEventListener('click', () => $('modalSetlist').classList.remove('open'));
+  $('btnSwitchSetlist').addEventListener('click', () => {
+    $('modalSetlist').classList.remove('open');
+    renderManageSetlistsModal();
+    $('modalManageSetlists').classList.add('open');
+  });
+  $('btnBackToSetlist').addEventListener('click', () => {
+    $('modalManageSetlists').classList.remove('open');
+    renderSetlistModal();
+    $('modalSetlist').classList.add('open');
+  });
+  $('btnNewSetlist').addEventListener('click', async () => {
+    const name = prompt('Nome nuova scaletta (es. Prove, Serata):');
+    if (!name || !name.trim()) return;
+    setlists.push({ id: uid(), name: name.trim(), songs: [] });
+    activeSetlistIndex = setlists.length - 1;
+    await saveState();
+    $('modalManageSetlists').classList.remove('open');
+    toast(`Creata scaletta "${name.trim()}"`);
+    await loadSong(0);
+  });
+
+  $('btnNight').addEventListener('click', async () => {
+    prefs.nightMode = !prefs.nightMode;
+    applyVisualPrefs();
+    await saveState();
+  });
+
+  $('btnCrop').addEventListener('click', async () => {
+    prefs.autoCrop = !prefs.autoCrop;
+    applyVisualPrefs();
+    await saveState();
+    pageCache.clear();
+    if (pdfDoc) showPage(currentPageIndex);
+  });
+
+  $('btnPages').addEventListener('click', async () => {
+    prefs.twoPageLandscape = !prefs.twoPageLandscape;
+    applyVisualPrefs();
+    await saveState();
+    lastTwoP = isTwoPageActive();
+    pageCache.clear();
+    if (pdfDoc) showPage(currentPageIndex);
+    if (!isLandscape() && prefs.twoPageLandscape) {
+      toast('2 pagine attive quando ruoti in orizzontale');
+    }
+  });
+
+  // =========================================================================
+  // COMANDI DA TASTIERA (HID iPad/PC) + WEB MIDI API (PC/Android Chrome)
+  // =========================================================================
+  let lastTriggerAt = 0;
+  function guardedTrigger(fn) {
+    const now = performance.now();
+    if (now - lastTriggerAt < 300) return; // evita doppi colpi se arrivano HID + MIDI insieme
+    lastTriggerAt = now;
+    fn();
+  }
+
+  function goFirstPageOfSong() {
+    if (!pdfDoc) return;
+    const { minPage } = getSongPageBounds(currentSong(), pdfDoc.numPages);
+    showPage(minPage);
+  }
+
+  window.addEventListener('keydown', e => {
+    if (document.querySelector('.modal-backdrop.open')) return;
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) {
+      e.preventDefault(); guardedTrigger(stepForward);
+    } else if (['ArrowLeft', 'PageUp'].includes(e.key)) {
+      e.preventDefault(); guardedTrigger(stepBackward);
+    } else if (e.key === 'Home') {
+      e.preventDefault(); guardedTrigger(goFirstPageOfSong);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault(); guardedTrigger(nextSong);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault(); guardedTrigger(prevSong);
+    } else if (e.key === 'm' || e.key === 'M') {
+      toggleMetronome();
+    } else if (e.key === 'n' || e.key === 'N') {
+      $('btnNight').click();
+    } else if (e.key === 'f' || e.key === 'F') {
+      toggleFullscreen();
+    }
+  });
+
+  async function initWebMidi() {
+    if (!navigator.requestMIDIAccess) return; // su Safari iPad esce in silenzio (usa HID)
+    try {
+      const midiAccess = await navigator.requestMIDIAccess();
+
+      const handleMessage = ev => {
+        if (document.querySelector('.modal-backdrop.open')) return;
+        const [status, d1, d2 = 0] = ev.data;
+        const cmd = status & 0xF0;
+
+        // Note On (modulo SPARTITI: 60, 62, 64, 65)
+        if (cmd === 0x90 && d2 > 0) {
+          if (d1 === 60) guardedTrigger(stepBackward);
+          else if (d1 === 62) guardedTrigger(stepForward);
+          else if (d1 === 64) guardedTrigger(goFirstPageOfSong);
+          else if (d1 === 65) guardedTrigger(nextSong);
+        }
+        // Control Change (potenziometri)
+        else if (cmd === 0xB0) {
+          if (d1 === 1) { // CC 1: Zoom (1x .. 3x)
+            if (d2 <= 2) resetZoom();
+            else zoomAt(1 + (d2 / 127) * 2, stage.clientWidth / 2, stage.clientHeight / 2);
+          } else if (d1 === 7) { // CC 7: Luminosità spartito
+            pdfCanvas.style.opacity = (0.25 + (d2 / 127) * 0.75).toFixed(2);
+          }
+        }
+      };
+
+      const bindInputs = () => {
+        for (const input of midiAccess.inputs.values()) {
+          input.onmidimessage = handleMessage;
+        }
+      };
+
+      bindInputs();
+      midiAccess.onstatechange = ev => {
+        bindInputs();
+        if (ev.port.type === 'input' && ev.port.state === 'connected') {
+          toast(`MIDI connesso: ${ev.port.name || 'Katapad'}`);
+        }
+      };
+    } catch (_) {
+      // Permesso MIDI negato o non disponibile
+    }
+  }
+
+  // =========================================================================
+  // AVVIO
+  // =========================================================================
+  async function init() {
+    await openDB();
+    const savedPrefs = await idbGet('meta', 'prefs');
+    if (savedPrefs?.value) prefs = { ...prefs, ...savedPrefs.value };
+
+    const savedSetlists = await idbGet('meta', 'setlists');
+    if (savedSetlists?.value?.length) {
+      setlists = savedSetlists.value;
+    } else {
+      setlists = [{ id: uid(), name: 'Principale', songs: [] }];
+      await saveState();
+    }
+
+    activeSetlistIndex = Math.max(0, setlists.findIndex(s => s.id === prefs.activeSetlistId));
+    applyVisualPrefs();
+    requestWakeLock();
+    initWebMidi();
+
+    if (currentSongs().length) await loadSong(0, false);
+    else clearCanvas();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
