@@ -1,4 +1,4 @@
-const CACHE_NAME = 'katapad-spartiti-v4';
+const CACHE_NAME = 'katapad-spartiti-v6';
 const ASSETS = [
   './',
   './index.html',

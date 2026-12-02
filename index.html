@@ -186,6 +186,8 @@
 <div id="app">
   <header id="topBar">
     <button class="tbtn" id="btnSetlist">Scaletta</button>
+    <button class="tbtn" id="btnPrev" title="Pagina / Brano precedente">◀</button>
+    <button class="tbtn" id="btnNext" title="Pagina / Brano successivo">▶</button>
     <div id="songTitle">Nessuno spartito</div>
     <div id="pageIndicator">0 / 0</div>
     <button class="tbtn" id="btnBpm" title="Tocco: avvia/ferma | Pressione lunga: imposta BPM">BPM</button>
@@ -401,12 +403,13 @@
   let prefs = {
     nightMode: false,
     autoCrop: false,
-    twoPageLandscape: true,
+    twoPageLandscape: false,
     activeSetlistId: null
   };
   let activeSetlistIndex = 0;
   let currentSongIndex = 0;
   let currentPageIndex = 0; // 0-based assoluto nel PDF
+  let renderedPageCount = 1;
   let isFullscreen = false;
 
   let pdfDoc = null;
@@ -621,6 +624,7 @@
     currentPageIndex = idx;
 
     const hasRight = twoP && (idx + 1 <= maxPage);
+    renderedPageCount = hasRight ? 2 : 1;
     const leftC = await getOrRenderPage(idx);
     if (token !== renderToken) return;
 
@@ -673,7 +677,7 @@
   function stepForward() {
     if (!pdfDoc) return;
     const { maxPage } = getSongPageBounds(currentSong(), pdfDoc.numPages);
-    const step = isTwoPageActive() ? 2 : 1;
+    const step = renderedPageCount;
     if (currentPageIndex + step <= maxPage) {
       showPage(currentPageIndex + step);
     } else if (currentSongIndex + 1 < currentSongs().length) {
@@ -958,6 +962,17 @@
 
   stage.addEventListener('touchend', e => {
     if (e.target.closest('#metroOverlay')) return;
+    if (e.touches.length === 0 && e.changedTouches.length === 1 && moved && zoomScale <= 1.02 && pinchStartDist === 0) {
+      const t = e.changedTouches[0];
+      const dx = t.clientX - dragStartX;
+      const dy = t.clientY - dragStartY;
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        if (dx < 0) guardedTrigger(stepForward);
+        else guardedTrigger(stepBackward);
+        return;
+      }
+    }
+    if (e.touches.length === 0) pinchStartDist = 0;
     if (e.touches.length === 0 && !moved && e.changedTouches.length === 1) {
       const t = e.changedTouches[0];
       const now = Date.now();
@@ -1416,6 +1431,8 @@
     renderSetlistModal();
     $('modalSetlist').classList.add('open');
   });
+  $('btnPrev').addEventListener('click', () => guardedTrigger(stepBackward));
+  $('btnNext').addEventListener('click', () => guardedTrigger(stepForward));
   $('btnCloseSetlist').addEventListener('click', () => $('modalSetlist').classList.remove('open'));
   $('btnSwitchSetlist').addEventListener('click', () => {
     $('modalSetlist').classList.remove('open');
@@ -1465,7 +1482,7 @@
   });
 
   // =========================================================================
-  // COMANDI DA TASTIERA (HID iPad/PC) + WEB MIDI API (PC/Android Chrome)
+  // COMANDI DA TASTIERA (HID iPad/PC)
   // =========================================================================
   let lastTriggerAt = 0;
   function guardedTrigger(fn) {
@@ -1501,52 +1518,6 @@
       toggleFullscreen();
     }
   });
-
-  async function initWebMidi() {
-    if (!navigator.requestMIDIAccess) return; // su Safari iPad esce in silenzio (usa HID)
-    try {
-      const midiAccess = await navigator.requestMIDIAccess();
-
-      const handleMessage = ev => {
-        if (document.querySelector('.modal-backdrop.open')) return;
-        const [status, d1, d2 = 0] = ev.data;
-        const cmd = status & 0xF0;
-
-        // Note On (modulo SPARTITI: 60, 62, 64, 65)
-        if (cmd === 0x90 && d2 > 0) {
-          if (d1 === 60) guardedTrigger(stepBackward);
-          else if (d1 === 62) guardedTrigger(stepForward);
-          else if (d1 === 64) guardedTrigger(goFirstPageOfSong);
-          else if (d1 === 65) guardedTrigger(nextSong);
-        }
-        // Control Change (potenziometri)
-        else if (cmd === 0xB0) {
-          if (d1 === 1) { // CC 1: Zoom (1x .. 3x)
-            if (d2 <= 2) resetZoom();
-            else zoomAt(1 + (d2 / 127) * 2, stage.clientWidth / 2, stage.clientHeight / 2);
-          } else if (d1 === 7) { // CC 7: Luminosità spartito
-            pdfCanvas.style.opacity = (0.25 + (d2 / 127) * 0.75).toFixed(2);
-          }
-        }
-      };
-
-      const bindInputs = () => {
-        for (const input of midiAccess.inputs.values()) {
-          input.onmidimessage = handleMessage;
-        }
-      };
-
-      bindInputs();
-      midiAccess.onstatechange = ev => {
-        bindInputs();
-        if (ev.port.type === 'input' && ev.port.state === 'connected') {
-          toast(`MIDI connesso: ${ev.port.name || 'Katapad'}`);
-        }
-      };
-    } catch (_) {
-      // Permesso MIDI negato o non disponibile
-    }
-  }
 
   // =========================================================================
   // ESPORTA / IMPORTA PACCHETTO .KATAPAD (Compatibile con WhatsApp & Android)
@@ -1715,7 +1686,6 @@
     activeSetlistIndex = Math.max(0, setlists.findIndex(s => s.id === prefs.activeSetlistId));
     applyVisualPrefs();
     requestWakeLock();
-    initWebMidi();
 
     if (currentSongs().length) await loadSong(0, false);
     else clearCanvas();
