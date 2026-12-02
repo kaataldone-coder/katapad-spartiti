@@ -195,6 +195,7 @@
     <button class="tbtn" id="btnAddPdf">+PDF</button>
     <input type="file" id="pdfInput" accept="application/pdf,.pdf" multiple hidden>
     <input type="file" id="csvInput" accept=".csv,.txt,text/csv,text/plain" hidden>
+    <input type="file" id="packInput" accept=".katapad,.json,application/json,application/octet-stream" hidden>
   </header>
 
   <main id="viewerStage">
@@ -220,9 +221,11 @@
     </div>
     <div class="modal-body" id="setlistModalBody"></div>
     <div class="modal-foot">
+      <button class="tbtn" id="btnExportPack">Esporta</button>
+      <button class="tbtn" id="btnImportPack">Importa</button>
       <button class="tbtn" id="btnSongbook">Canzoniere</button>
       <button class="tbtn" id="btnSwitchSetlist">Altre scalette</button>
-      <button class="tbtn active" id="btnImportFromModal">+ Importa PDF</button>
+      <button class="tbtn active" id="btnImportFromModal">+ PDF</button>
     </div>
   </div>
 </div>
@@ -1544,6 +1547,154 @@
       // Permesso MIDI negato o non disponibile
     }
   }
+
+  // =========================================================================
+  // ESPORTA / IMPORTA PACCHETTO .KATAPAD (Compatibile con WhatsApp & Android)
+  // =========================================================================
+  function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToArrayBuffer(base64) {
+    const binary = atob(base64);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  $('btnExportPack').addEventListener('click', async () => {
+    const sl = currentSetlist();
+    if (!sl || !sl.songs.length) {
+      toast('La scaletta è vuota');
+      return;
+    }
+    toast('Preparazione file .katapad...');
+    try {
+      const filesMap = {};
+      const uniqueIds = [...new Set(sl.songs.map(s => s.fileId))];
+      for (const fid of uniqueIds) {
+        const rec = await idbGet('files', fid);
+        if (rec && rec.data) {
+          filesMap[fid] = {
+            name: rec.name || 'spartito.pdf',
+            base64: arrayBufferToBase64(rec.data)
+          };
+        }
+      }
+
+      const pack = {
+        format: 'katapad-pack',
+        version: 1,
+        setlistName: sl.name,
+        files: filesMap,
+        songs: sl.songs.map(s => ({
+          title: s.title,
+          fileId: s.fileId,
+          startPage: s.startPage || 0,
+          endPage: typeof s.endPage === 'number' ? s.endPage : -1,
+          bpm: s.bpm || 0,
+          beatsPerBar: s.beatsPerBar || 4,
+          scrollSpeed: s.scrollSpeed || 0
+        }))
+      };
+
+      const blob = new Blob([JSON.stringify(pack)], { type: 'application/octet-stream' });
+      const safeName = (sl.name || 'Scaletta').replace(/[^a-zA-Z0-9._-]/g, '_');
+      const filename = `${safeName}.katapad`;
+
+      // Su iPad/Android prova prima la condivisione nativa (es. WhatsApp diretto)
+      const fileObj = new File([blob], filename, { type: 'application/octet-stream' });
+      if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+        try {
+          await navigator.share({ files: [fileObj], title: sl.name });
+          toast(`Esportato ${filename}`);
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast(`Scaricato ${filename}`);
+    } catch (err) {
+      console.error(err);
+      toast('Errore esportazione pacchetto');
+    }
+  });
+
+  $('btnImportPack').addEventListener('click', () => $('packInput').click());
+  $('packInput').addEventListener('change', async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    toast('Importazione pacchetto .katapad...');
+    try {
+      const text = await file.text();
+      const pack = JSON.parse(text);
+      if (pack.format !== 'katapad-pack' || !Array.isArray(pack.songs) || !pack.files) {
+        toast('File .katapad non valido');
+        return;
+      }
+
+      const idMap = {};
+      for (const [oldId, fObj] of Object.entries(pack.files)) {
+        if (!fObj || !fObj.base64) continue;
+        const newId = uid();
+        const buf = base64ToArrayBuffer(fObj.base64);
+        await idbPut('files', { id: newId, name: fObj.name || 'spartito.pdf', data: buf });
+        idMap[oldId] = newId;
+      }
+
+      const importedSongs = pack.songs
+        .filter(s => idMap[s.fileId])
+        .map(s => ({
+          id: uid(),
+          title: s.title || 'Spartito',
+          fileId: idMap[s.fileId],
+          startPage: s.startPage || 0,
+          endPage: typeof s.endPage === 'number' ? s.endPage : -1,
+          bpm: s.bpm || 0,
+          beatsPerBar: s.beatsPerBar || 4,
+          scrollSpeed: s.scrollSpeed || 0
+        }));
+
+      if (!importedSongs.length) {
+        toast('Nessun brano trovato nel pacchetto');
+        return;
+      }
+
+      const newSetlist = {
+        id: uid(),
+        name: pack.setlistName || file.name.replace(/\.katapad$/i, ''),
+        songs: importedSongs
+      };
+      setlists.push(newSetlist);
+      activeSetlistIndex = setlists.length - 1;
+      await saveState();
+
+      $('modalSetlist').classList.remove('open');
+      toast(`Importata "${newSetlist.name}" (${importedSongs.length} brani)`);
+      await loadSong(0, false);
+    } catch (err) {
+      console.error(err);
+      toast('Errore lettura file .katapad');
+    }
+  });
 
   // =========================================================================
   // AVVIO
